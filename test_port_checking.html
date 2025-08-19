@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Port Checking Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .test-section { margin: 20px 0; padding: 20px; border: 1px solid #ccc; border-radius: 5px; }
+        .result { margin: 10px 0; padding: 10px; border-radius: 3px; }
+        .success { background-color: #d4edda; color: #155724; }
+        .error { background-color: #f8d7da; color: #721c24; }
+        button { padding: 10px 20px; margin: 5px; cursor: pointer; }
+        input { padding: 8px; margin: 5px; width: 100px; }
+    </style>
+</head>
+<body>
+    <h1>Port Checking Test</h1>
+    
+    <div class="test-section">
+        <h3>Test Port Availability</h3>
+        <input type="text" id="testHost" value="localhost" placeholder="Host">
+        <input type="number" id="testPort" value="5000" placeholder="Port">
+        <button onclick="testPortAvailability()">Check Port</button>
+        <div id="portResult"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>Get Available Ports</h3>
+        <input type="text" id="rangeHost" value="localhost" placeholder="Host">
+        <input type="number" id="startPort" value="5000" placeholder="Start Port">
+        <input type="number" id="endPort" value="5010" placeholder="End Port">
+        <button onclick="getAvailablePorts()">Find Available Ports</button>
+        <div id="availablePortsResult"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>Port Reservation Test</h3>
+        <input type="text" id="reserveHost" value="localhost" placeholder="Host">
+        <input type="number" id="reservePort" value="5001" placeholder="Port">
+        <button onclick="reservePort()">Reserve Port</button>
+        <button onclick="releasePort()">Release Port</button>
+        <button onclick="checkReservedPorts()">Check Reserved Ports</button>
+        <div id="reservationResult"></div>
+    </div>
+
+    <script>
+        // Simplified version of the port checking logic
+        class PortChecker {
+            constructor() {
+                this.usedPorts = new Set();
+            }
+
+            async isPortAvailable(host, port) {
+                try {
+                    const testUrl = `ws://${host}:${port}`;
+                    return new Promise((resolve) => {
+                        const testWs = new WebSocket(testUrl);
+                        const timeout = setTimeout(() => {
+                            testWs.close();
+                            resolve(false); // Port is likely in use if connection takes too long
+                        }, 1000);
+
+                        testWs.onopen = () => {
+                            clearTimeout(timeout);
+                            testWs.close();
+                            resolve(false); // Port is in use by another service
+                        };
+
+                        testWs.onerror = () => {
+                            clearTimeout(timeout);
+                            resolve(true); // Port is available
+                        };
+                    });
+                } catch (error) {
+                    return true; // Assume available if we can't test
+                }
+            }
+
+            reservePort(host, port) {
+                const portKey = `${host}:${port}`;
+                if (this.usedPorts.has(portKey)) {
+                    return false; // Port already reserved
+                }
+                this.usedPorts.add(portKey);
+                return true;
+            }
+
+            releasePort(host, port) {
+                const portKey = `${host}:${port}`;
+                this.usedPorts.delete(portKey);
+            }
+
+            isPortReserved(host, port) {
+                return this.usedPorts.has(`${host}:${port}`);
+            }
+
+            getReservedPorts() {
+                return Array.from(this.usedPorts);
+            }
+
+            async getAvailablePorts(host, startPort, endPort) {
+                const availablePorts = [];
+                
+                for (let port = startPort; port <= endPort; port++) {
+                    const isAvailable = await this.isPortAvailable(host, port);
+                    if (isAvailable && !this.usedPorts.has(`${host}:${port}`)) {
+                        availablePorts.push(port);
+                    }
+                }
+                
+                return availablePorts;
+            }
+        }
+
+        const portChecker = new PortChecker();
+
+        async function testPortAvailability() {
+            const host = document.getElementById('testHost').value;
+            const port = parseInt(document.getElementById('testPort').value);
+            
+            try {
+                const isAvailable = await portChecker.isPortAvailable(host, port);
+                const isReserved = portChecker.isPortReserved(host, port);
+                
+                let message = `Port ${port} on ${host}: `;
+                if (isReserved) {
+                    message += 'RESERVED by another bot';
+                } else if (isAvailable) {
+                    message += 'AVAILABLE';
+                } else {
+                    message += 'IN USE by another service';
+                }
+                
+                document.getElementById('portResult').innerHTML = 
+                    `<div class="result ${isAvailable && !isReserved ? 'success' : 'error'}">${message}</div>`;
+            } catch (error) {
+                document.getElementById('portResult').innerHTML = 
+                    `<div class="result error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function getAvailablePorts() {
+            const host = document.getElementById('rangeHost').value;
+            const startPort = parseInt(document.getElementById('startPort').value);
+            const endPort = parseInt(document.getElementById('endPort').value);
+            
+            try {
+                const ports = await portChecker.getAvailablePorts(host, startPort, endPort);
+                document.getElementById('availablePortsResult').innerHTML = 
+                    `<div class="result success">Available ports: ${ports.join(', ') || 'None'}</div>`;
+            } catch (error) {
+                document.getElementById('availablePortsResult').innerHTML = 
+                    `<div class="result error">Error: ${error.message}</div>`;
+            }
+        }
+
+        function reservePort() {
+            const host = document.getElementById('reserveHost').value;
+            const port = parseInt(document.getElementById('reservePort').value);
+            
+            const success = portChecker.reservePort(host, port);
+            if (success) {
+                document.getElementById('reservationResult').innerHTML = 
+                    `<div class="result success">Port ${port} reserved successfully</div>`;
+            } else {
+                document.getElementById('reservationResult').innerHTML = 
+                    `<div class="result error">Port ${port} is already reserved</div>`;
+            }
+        }
+
+        function releasePort() {
+            const host = document.getElementById('reserveHost').value;
+            const port = parseInt(document.getElementById('reservePort').value);
+            
+            portChecker.releasePort(host, port);
+            document.getElementById('reservationResult').innerHTML = 
+                `<div class="result success">Port ${port} released</div>`;
+        }
+
+        function checkReservedPorts() {
+            const reserved = portChecker.getReservedPorts();
+            document.getElementById('reservationResult').innerHTML = 
+                `<div class="result success">Reserved ports: ${reserved.join(', ') || 'None'}</div>`;
+        }
+    </script>
+</body>
+</html> 
